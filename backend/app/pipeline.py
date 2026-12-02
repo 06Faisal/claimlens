@@ -113,6 +113,9 @@ def assess(req: AssessRequest, corpus: dict[str, Clause], llm: LLM) -> Assessmen
     except LLMError as e:
         hint = " Real policy wordings usually leave the sum insured to your policy schedule: enter it under 'From your policy schedule'." \
             if "sum insured" in str(e) else ""
+        if "description does not say" in str(e):
+            return abstain("We could not tell what treatment or illness this claim is for. Please describe it, "
+                           "for example 'knee replacement for arthritis'.")
         return abstain(f"Could not extract rules ({e}).{hint}")
     except Exception as e:  # network, validation, SDK errors: never leak details to the client
         log.warning("llm step failed: %s", type(e).__name__)
