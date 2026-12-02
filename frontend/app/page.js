@@ -32,6 +32,23 @@ function Money({ id, label, hint, value, onChange, optional }) {
   );
 }
 
+function Num({ id, label, unit, value, onChange, max }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}<span className="opt"> optional</span></label>
+      <div className="money"><input id={id} inputMode="numeric" autoComplete="off" placeholder="—" value={value}
+        onChange={(e) => onChange(digits(e.target.value).slice(0, String(max).length))} /><span aria-hidden="true">{unit}</span></div>
+    </div>
+  );
+}
+
+const SCHEDULE_FIELDS = [
+  ["sum_insured", "Sum insured (yearly maximum)", "money"], ["room_rent_limit_per_day", "Room rent limit per day", "money"],
+  ["deductible", "Deductible", "money"], ["copay_percent", "Co-payment", "%", 100], ["ped_waiting_months", "Pre-existing disease waiting period", "months", 120],
+  ["specific_waiting_months", "Waiting period for this illness", "months", 120], ["initial_waiting_days", "Initial waiting period", "days", 365],
+  ["restoration_percent", "Restoration of sum insured", "%", 100],
+];
+
 export default function Page() {
   const [samples, setSamples] = useState([]);
   const [policy, setPolicy] = useState(null); // {id, name, uploaded?}
@@ -39,8 +56,9 @@ export default function Page() {
   const [upErr, setUpErr] = useState("");
   const [drag, setDrag] = useState(false);
   const [f, setF] = useState({ description: "", pre: "", bought: "", renewed: "", admitted: new Date().toISOString().slice(0, 10),
-    rent: "", days: "", fees: "", other: "", nonpay: "" });
+    rent: "", days: "", fees: "", other: "", nonpay: "", prior: "", acc: "" });
   const [more, setMore] = useState(false);
+  const [sch, setSch] = useState({});
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
   const [err, setErr] = useState("");
@@ -83,7 +101,10 @@ export default function Page() {
       policy_start_date: f.renewed || f.bought, claim_date: f.admitted, continuous_coverage_months: monthsBetween(f.bought, f.admitted),
       room_rent_per_day: Number(f.rent || 0), room_days: Number(f.days || 0), associated_charges: Number(f.fees || 0),
       other_charges: Number(f.other || 0), non_payable_charges: Number(f.nonpay || 0),
+      prior_claims_this_year: Number(f.prior || 0), accident: f.acc === "yes" ? true : f.acc === "no" ? false : null,
     };
+    const entered = Object.fromEntries(Object.entries(sch).filter(([, v]) => v !== "").map(([k, v]) => [k, Number(v)]));
+    if (Object.keys(entered).length) body.schedule = entered;
     try {
       const r = await fetch("/api/assess", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (r.status === 429) throw new Error("Too many checks in a short time. Please wait a minute and try again.");
@@ -113,7 +134,7 @@ export default function Page() {
             <h2 id="s1"><span className="n">1</span>Your policy</h2>
             {policy ? (
               <div className="chosen"><div><strong>{policy.name}</strong><span className="hint">{policy.uploaded ? "Your uploaded file" : "Sample policy"}</span></div>
-                <button type="button" className="link" onClick={() => { setPolicy(null); setRes(null); }}>Change</button></div>
+                <button type="button" className="link" onClick={() => { setPolicy(null); setRes(null); setSch({}); }}>Change</button></div>
             ) : (
               <>
                 <div className={`drop ${drag ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
@@ -131,6 +152,18 @@ export default function Page() {
                 )}
               </>
             )}
+            {policy?.uploaded && (
+              <div className="more">
+                <p className="label">From your policy schedule</p>
+                <p className="hint top0">Most policy documents say limits are “as mentioned in your Policy Schedule”, the certificate your insurer sent when you bought or renewed.
+                  Copy what it shows. Leave a box empty if it is not listed; enter 0 if your schedule says there is none.</p>
+                <div className="two">
+                  {SCHEDULE_FIELDS.map(([k, label, unit, max]) => unit === "money"
+                    ? <Money key={k} id={`sch-${k}`} label={label} value={sch[k] || ""} onChange={(v) => setSch({ ...sch, [k]: v })} optional />
+                    : <Num key={k} id={`sch-${k}`} label={label} unit={unit} max={max} value={sch[k] || ""} onChange={(v) => setSch({ ...sch, [k]: v })} />)}
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="step" aria-labelledby="s2">
@@ -144,6 +177,14 @@ export default function Page() {
               <div className="seg">
                 {[["no", "No"], ["yes", "Yes"], ["unsure", "Not sure"]].map(([k, l]) => (
                   <label key={k} className={f.pre === k ? "on" : ""}><input type="radio" name="pre" value={k} checked={f.pre === k} onChange={set("pre")} />{l}</label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="field">
+              <legend>Was this treatment because of an accident?</legend>
+              <div className="seg">
+                {[["no", "No"], ["yes", "Yes"]].map(([k, l]) => (
+                  <label key={k} className={f.acc === k ? "on" : ""}><input type="radio" name="acc" value={k} checked={f.acc === k} onChange={set("acc")} />{l}</label>
                 ))}
               </div>
             </fieldset>
@@ -167,6 +208,7 @@ export default function Page() {
             <button type="button" className="link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide" : "More details"} (optional)</button>
             {more && <div className="more">
               <Money id="nonpay" label="Items insurers never pay for" hint="Gloves, admission fees, visitor meals. Your bill may list these as “non-medical”." value={f.nonpay} onChange={setMoney("nonpay")} optional />
+              <Money id="prior" label="Already claimed this policy year" hint="What your insurer has already paid on other claims since your last renewal." value={f.prior} onChange={setMoney("prior")} optional />
               <div className="field"><label htmlFor="renew">Latest renewal date</label><input id="renew" type="date" max={f.admitted} value={f.renewed} onChange={set("renewed")} />
                 <p className="hint">Leave empty if you have not renewed yet.</p></div>
             </div>}

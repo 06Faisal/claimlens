@@ -21,6 +21,7 @@ class FactsOut(BaseModel):
     procedure: str = Field(description="Treatment or procedure, a few words")
     diagnosis: str = Field(description="Diagnosis or condition, a few words")
     pre_existing: Optional[bool] = Field(description="True/False only if the text states it; null if unclear")
+    accident: Optional[bool] = Field(description="True only if the text says the treatment was due to an accident; null if unclear")
 
 
 class CitedOut(BaseModel):
@@ -44,11 +45,13 @@ class RulesOut(BaseModel):
     room_rent_cap_per_day: Optional[CitedOut]
     copay_percent: Optional[CitedOut]
     deductible: Optional[CitedOut]
+    initial_waiting_days: Optional[CitedOut]
     waiting_period_months: Optional[CitedOut]
     ped_waiting_months: Optional[CitedOut]
     irdai_ped_cap_months: Optional[CitedOut]
     exclusion: Optional[ExclusionOut]
     sub_limit: Optional[SubLimitOut]
+    restoration_percent: Optional[CitedOut]
     unsupported: list[str]
 
     def to_rules(self) -> Rules:
@@ -64,6 +67,7 @@ class RulesOut(BaseModel):
         return Rules(
             sum_insured=c(self.sum_insured), room_rent_cap_per_day=c(self.room_rent_cap_per_day),
             copay_percent=c(self.copay_percent), deductible=c(self.deductible),
+            initial_waiting_days=c(self.initial_waiting_days), restoration=c(self.restoration_percent),
             waiting_period_months=c(self.waiting_period_months), ped_waiting_months=c(self.ped_waiting_months),
             irdai_ped_cap_months=c(self.irdai_ped_cap_months),
             exclusion=Exclusion(term=self.exclusion.term, clause_id=self.exclusion.clause_id) if self.exclusion else None,
@@ -107,7 +111,7 @@ class ClaudeLLM:
 
     def structure(self, description: str) -> Facts:
         o = self._parse(f"Extract the facts.\n<claim_description>\n{description}\n</claim_description>", FactsOut)
-        return Facts(procedure=o.procedure[:120], diagnosis=o.diagnosis[:120], pre_existing=o.pre_existing, coverage_months=0)
+        return Facts(procedure=o.procedure[:120], diagnosis=o.diagnosis[:120], pre_existing=o.pre_existing, accident=o.accident, coverage_months=0)
 
     def extract_rules(self, facts: Facts, clauses: list[Clause]) -> Rules:
         body = "\n".join(f'<clause id="{c.id}" source="{c.kind}">{c.text}</clause>' for c in clauses)
@@ -115,11 +119,13 @@ class ClaudeLLM:
             f"Case: procedure={json.dumps(facts.procedure)}, diagnosis={json.dumps(facts.diagnosis)}, pre_existing={facts.pre_existing}.\n"
             "Extract the rule parameters that apply to this case. Percent values as numbers (10 for 10%). "
             "If a clause says a feature does not apply (no co-payment, no deductible), return null for it, never 0. "
+            "initial_waiting_days: the policy's initial waiting period in days (e.g. no claims in the first 30 days). "
+            "restoration_percent: percent of the sum insured restored after exhaustion (100 if it says the full sum insured is restored). "
             "waiting_period_months: only if a specific waiting period names this diagnosis or procedure. "
             "ped_waiting_months: the policy's pre-existing waiting period. irdai_ped_cap_months: from an IRDAI clause only. "
             "exclusion: only if an exclusion names this procedure or diagnosis (term must appear in the clause). "
             "sub_limit: only if a procedure sub-limit names this procedure. "
-            "unsupported: add restoration_benefit or package_rate if a clause makes such a feature apply, else empty.\n" + body,
+            "unsupported: add package_rate if a clause makes package rates apply; add restoration_benefit only if restoration applies but no percentage is stated; else empty.\n" + body,
             RulesOut)
         return o.to_rules()
 

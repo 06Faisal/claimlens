@@ -22,6 +22,8 @@ def main(live: bool) -> int:
         from app.llm import make_llm
         llm = make_llm()
     ok = abstained = 0
+    if live:  # scenarios that feed a deliberately wrong extraction only test the safety net with the mock
+        scenarios = [s for s in scenarios if not s.get("mock_only")]
     for s in scenarios:
         if live:
             time.sleep(float(os.environ.get("CLAIMLENS_EVAL_SLEEP", "0")))  # free-tier quotas

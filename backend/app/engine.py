@@ -17,6 +17,7 @@ class Bill(BaseModel):
     associated: Decimal
     other: Decimal
     non_payable: Decimal = ZERO
+    prior_claims: Decimal = ZERO  # already paid by the insurer this policy year; reduces the sum insured left
 
 
 class Facts(BaseModel):
@@ -24,6 +25,7 @@ class Facts(BaseModel):
     diagnosis: str = Field(max_length=120)
     pre_existing: Optional[bool]
     coverage_months: int
+    accident: Optional[bool] = None  # accidents are exempt from the initial waiting period
 
 
 def _q(x: Decimal) -> Decimal:
@@ -53,6 +55,10 @@ def compute(rules: Rules, facts: Facts, bill: Bill) -> Optional[Outcome]:
     # 1. eligibility
     if rules.exclusion:
         return reject("Eligibility", f"Your policy excludes this: {rules.exclusion.term.lower()}.", [rules.exclusion.clause_id])
+    iw = rules.initial_waiting_days
+    # months -> days is approximate (30/month); coverage under one month always counts as inside the initial wait
+    if iw and not facts.accident and facts.coverage_months * 30 < iw.value:
+        return reject("Eligibility", f"Claims in the first {iw.value} days of the policy are not paid, except for accidents.", [iw.clause_id])
     waits = []  # (months, clause ids)
     if rules.waiting_period_months:
         waits.append((rules.waiting_period_months.value, [rules.waiting_period_months.clause_id]))
@@ -135,16 +141,26 @@ def compute(rules: Rules, facts: Facts, bill: Bill) -> Optional[Outcome]:
                             else "Your policy has no deductible or co-payment."),
                       calc=calc, clause_ids=ids))
 
-    # 6. sum insured
-    capped = payable > rules.sum_insured.value
+    # 6. sum insured, less what was already paid this year; restoration refills it once after exhaustion
     si = rules.sum_insured.value
-    if capped:
-        calc = [f"{_inr(payable)} is more than the yearly maximum, so the insurer pays {_inr(si)}"]
-        payable = si
+    left_si = si - bill.prior_claims
+    calc, ids, note = [], [rules.sum_insured.clause_id], "The most your policy pays in one year."
+    if bill.prior_claims:
+        calc.append(f"Left this year: {_inr(si)} - {_inr(bill.prior_claims)} already claimed = {_inr(max(ZERO, left_si))}")
+    if left_si <= 0 and rules.restoration:
+        left_si = _q(si * rules.restoration.value / 100)
+        ids.append(rules.restoration.clause_id)
+        cites.append(rules.restoration.clause_id)
+        note = "Your yearly limit was used up by earlier claims, so the restoration benefit refills it once."
+        calc.append(f"Restored: {rules.restoration.value:f}% of {_inr(si)} = {_inr(left_si)}")
+    left_si = max(ZERO, left_si)
+    if payable > left_si:
+        calc.append(f"{_inr(payable)} is more than the {_inr(left_si)} left, so the insurer pays {_inr(left_si)}")
+        payable = left_si
         cites.append(rules.sum_insured.clause_id)
     else:
-        calc = [f"{_inr(payable)} is within the yearly maximum of {_inr(si)}"]
-    steps.append(Step(name="Sum insured", amount_after=_q(payable), note="The most your policy pays in one year.", calc=calc, clause_ids=[rules.sum_insured.clause_id]))
+        calc.append(f"{_inr(payable)} is within the {_inr(left_si)} left this year")
+    steps.append(Step(name="Sum insured", amount_after=_q(payable), note=note, calc=calc, clause_ids=ids))
 
     payable = _q(max(ZERO, payable))
     # reached only when nothing excluded the claim: a zero here means the bill is within the deductible, not "not covered"
