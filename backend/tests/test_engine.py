@@ -69,3 +69,31 @@ def test_unknown_ped_status_abstains():
 def test_payable_never_negative_or_above_claim():
     r = compute(Rules(sum_insured=cited(500000), deductible=cited(999999)), facts(), bill())
     assert r.payable == 0 and r.verdict == "partially_payable"  # within the deductible: nothing paid, but not "not covered"
+
+
+def test_prior_claims_reduce_sum_insured_left():
+    r = compute(Rules(sum_insured=cited(500000)), facts(), Bill(room_rent_per_day=D(0), room_days=0, associated=D(0),
+                other=D(200000), prior_claims=D(400000)))
+    assert r.payable == D("100000") and r.verdict == "partially_payable"
+
+
+def test_restoration_refills_once_after_exhaustion():
+    rules = Rules(sum_insured=cited(300000), restoration=cited(100, "P:5"))
+    b = Bill(room_rent_per_day=D(0), room_days=0, associated=D(0), other=D(200000), prior_claims=D(300000))
+    r = compute(rules, facts(), b)
+    assert r.payable == D("200000") and "P:5" in r.clause_ids
+
+
+def test_restoration_not_used_before_exhaustion():
+    rules = Rules(sum_insured=cited(300000), restoration=cited(100, "P:5"))
+    b = Bill(room_rent_per_day=D(0), room_days=0, associated=D(0), other=D(200000), prior_claims=D(250000))
+    assert compute(rules, facts(), b).payable == D("50000")
+
+
+def test_initial_waiting_rejects_unless_accident():
+    rules = Rules(sum_insured=cited(500000), initial_waiting_days=cited(30))
+    f = facts(months=0)
+    assert compute(rules, f, bill()).verdict == "rejected"
+    f_acc = Facts(**{**f.model_dump(), "accident": True})
+    assert compute(rules, f_acc, bill()).verdict != "rejected"
+    assert compute(rules, facts(months=1), bill()).verdict != "rejected"

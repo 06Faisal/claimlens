@@ -241,7 +241,7 @@
     }
   },
   {
-    "name": "restoration benefit -> abstain",
+    "name": "restoration not used within the same claim",
     "request": {
       "policy_start_date": "2024-04-01",
       "claim_date": "2025-06-01",
@@ -265,14 +265,211 @@
         "value": 300000,
         "clause_id": "securehealth-basic:2.1"
       },
-      "unsupported": [
-        "restoration_benefit"
-      ]
+      "deductible": {
+        "value": 5000,
+        "clause_id": "securehealth-basic:3.3"
+      },
+      "copay_percent": {
+        "value": 10,
+        "clause_id": "securehealth-basic:3.2"
+      },
+      "restoration": {
+        "value": 100,
+        "clause_id": "securehealth-basic:5.2"
+      }
     },
     "expected": {
-      "status": "abstained",
-      "verdict": null,
-      "payable": null
+      "status": "answered",
+      "verdict": "partially_payable",
+      "payable": "300000.00"
     }
+  },
+  {
+    "name": "prior claims leave only part of the sum insured",
+    "request": {
+      "policy_start_date": "2024-04-01",
+      "claim_date": "2025-06-01",
+      "room_days": 0,
+      "non_payable_charges": 0,
+      "continuous_coverage_months": 60,
+      "room_rent_per_day": 0,
+      "associated_charges": 50000,
+      "other_charges": 150000,
+      "policy_id": "starcare-gold",
+      "description": "Appendectomy",
+      "prior_claims_this_year": 400000
+    },
+    "facts": {
+      "procedure": "appendectomy",
+      "diagnosis": "appendicitis",
+      "pre_existing": false,
+      "coverage_months": 0
+    },
+    "rules": {
+      "sum_insured": {
+        "value": 500000,
+        "clause_id": "starcare-gold:2.1"
+      }
+    },
+    "expected": {
+      "status": "answered",
+      "verdict": "partially_payable",
+      "payable": "100000.00"
+    }
+  },
+  {
+    "name": "restoration after exhaustion",
+    "request": {
+      "policy_start_date": "2024-04-01",
+      "claim_date": "2025-06-01",
+      "room_days": 0,
+      "non_payable_charges": 0,
+      "continuous_coverage_months": 60,
+      "room_rent_per_day": 0,
+      "associated_charges": 50000,
+      "other_charges": 150000,
+      "policy_id": "securehealth-basic",
+      "description": "Appendectomy",
+      "prior_claims_this_year": 300000
+    },
+    "facts": {
+      "procedure": "appendectomy",
+      "diagnosis": "appendicitis",
+      "pre_existing": false,
+      "coverage_months": 0
+    },
+    "rules": {
+      "sum_insured": {
+        "value": 300000,
+        "clause_id": "securehealth-basic:2.1"
+      },
+      "restoration": {
+        "value": 100,
+        "clause_id": "securehealth-basic:5.2"
+      },
+      "deductible": {
+        "value": 5000,
+        "clause_id": "securehealth-basic:3.3"
+      },
+      "copay_percent": {
+        "value": 10,
+        "clause_id": "securehealth-basic:3.2"
+      }
+    },
+    "expected": {
+      "status": "answered",
+      "verdict": "partially_payable",
+      "payable": "175500.00"
+    }
+  },
+  {
+    "name": "initial 30-day wait rejects illness",
+    "request": {
+      "policy_start_date": "2025-05-20",
+      "claim_date": "2025-06-01",
+      "room_days": 0,
+      "non_payable_charges": 0,
+      "continuous_coverage_months": 0,
+      "room_rent_per_day": 0,
+      "associated_charges": 50000,
+      "other_charges": 150000,
+      "policy_id": "starcare-gold",
+      "description": "Dengue fever"
+    },
+    "facts": {
+      "procedure": "hospitalisation",
+      "diagnosis": "dengue",
+      "pre_existing": false,
+      "coverage_months": 0
+    },
+    "rules": {
+      "sum_insured": {
+        "value": 500000,
+        "clause_id": "starcare-gold:2.1"
+      },
+      "initial_waiting_days": {
+        "value": 30,
+        "clause_id": "starcare-gold:4.1"
+      }
+    },
+    "expected": {
+      "status": "answered",
+      "verdict": "rejected",
+      "payable": "0.00"
+    }
+  },
+  {
+    "name": "initial wait does not apply to accidents",
+    "request": {
+      "policy_start_date": "2025-05-20",
+      "claim_date": "2025-06-01",
+      "room_days": 0,
+      "non_payable_charges": 0,
+      "continuous_coverage_months": 0,
+      "room_rent_per_day": 0,
+      "associated_charges": 50000,
+      "other_charges": 150000,
+      "policy_id": "starcare-gold",
+      "description": "Fracture after a road accident",
+      "accident": true
+    },
+    "facts": {
+      "procedure": "fracture fixation",
+      "diagnosis": "fracture",
+      "pre_existing": false,
+      "coverage_months": 0,
+      "accident": true
+    },
+    "rules": {
+      "sum_insured": {
+        "value": 500000,
+        "clause_id": "starcare-gold:2.1"
+      },
+      "initial_waiting_days": {
+        "value": 30,
+        "clause_id": "starcare-gold:4.1"
+      }
+    },
+    "expected": {
+      "status": "answered",
+      "verdict": "payable",
+      "payable": "200000.00"
+    }
+  },
+  {
+    "name": "mis-bound waiting period abstains",
+    "request": {
+      "policy_start_date": "2024-04-01",
+      "claim_date": "2025-06-01",
+      "room_days": 0,
+      "non_payable_charges": 0,
+      "continuous_coverage_months": 60,
+      "room_rent_per_day": 0,
+      "associated_charges": 50000,
+      "other_charges": 150000,
+      "policy_id": "starcare-gold",
+      "description": "Knee replacement, pre-existing arthritis",
+      "pre_existing": true
+    },
+    "facts": {
+      "procedure": "knee replacement",
+      "diagnosis": "osteoarthritis",
+      "pre_existing": true,
+      "coverage_months": 0
+    },
+    "rules": {
+      "sum_insured": {
+        "value": 500000,
+        "clause_id": "starcare-gold:2.1"
+      },
+      "ped_waiting_months": {
+        "value": 24,
+        "clause_id": "starcare-gold:4.2"
+      }
+    },
+    "expected": {
+      "status": "abstained"
+    },
+    "mock_only": true
   }
 ]

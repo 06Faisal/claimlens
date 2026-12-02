@@ -94,3 +94,21 @@ def test_numbers_in_indian_grouping_and_lakh():
 def test_request_validation(bad):
     with pytest.raises(Exception):
         req(**bad)
+
+
+def test_explanation_may_quote_figures_from_the_working():
+    from app.pipeline import _safe_explanation
+    from app.schemas import Outcome, Step
+    o = Outcome(verdict="partially_payable", payable=D("260000"), claimed=D("320000"), clause_ids=["p:1"],
+                steps=[Step(name="Room rent", amount_after=D("260000"), note="", calc=["Room: ₹8,000 x 5 days = ₹40,000"])])
+    assert _safe_explanation("Your room cost ₹8,000 a day, so you get ₹2,60,000 [p:1].", o)
+    assert _safe_explanation("You get ₹2,99,000 [p:1].", o) is None
+
+
+def test_explanation_citation_groups_checked_and_ids_not_amounts():
+    from app.pipeline import _safe_explanation
+    from app.schemas import Outcome, Step
+    o = Outcome(verdict="payable", payable=D("50000"), claimed=D("50000"), clause_ids=["p:1", "irdai-2020-prop-deduction:1"],
+                steps=[Step(name="Sum insured", amount_after=D("50000"), note="")])
+    assert _safe_explanation("Paid ₹50,000 [p:1, irdai-2020-prop-deduction:1].", o)
+    assert _safe_explanation("Paid ₹50,000 [p:1, made-up:9].", o) is None

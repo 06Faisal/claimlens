@@ -25,4 +25,4 @@ Pre-existing diseases are covered only after 48 months of continuous coverage.
 Cosmetic surgery, infertility treatment and maternity are excluded from cover.
 
 ## 5.2 | Restoration Benefit
-Restoration of the Sum Insured is available once per policy year after exhaustion.
+Restoration of 100% of the Sum Insured is available once per policy year after the Sum Insured is exhausted by earlier claims.

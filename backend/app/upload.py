@@ -15,14 +15,14 @@ from datetime import date
 from .ingest import Clause
 
 MAX_FILE = 5 * 1024 * 1024
-MAX_TEXT = 300_000
-MAX_CHUNKS = 400
+MAX_TEXT = 400_000
+MAX_CHUNKS = 500
 MAX_CHUNK_LEN = 2000
 MAX_PAGES = 150
 MAX_ZIP_ENTRIES = 500
 MAX_ZIP_TOTAL = 40 * 1024 * 1024
 MAX_ZIP_RATIO = 100
-CHUNK = 900
+CHUNK = 1100
 
 ACTIVE = ("This file contains active content (scripts, macros, links to other files or embedded files), so we cannot accept it. "
           "Please upload a plain PDF, Word (.docx) or text copy of the policy.")
@@ -160,7 +160,33 @@ def extract_text(data: bytes) -> str:
     if len(text) < 200:
         raise UploadError("We found almost no text. If this is a scanned PDF or photo, please upload a text-based copy "
                           "(most insurers email one) or paste the text into a .txt file.")
-    return text[:MAX_TEXT]
+    return clean_text(text)[:MAX_TEXT]
+
+
+_LEADER = re.compile(r"\.{6,}|(?:\. ){5,}")  # table-of-contents dot leaders
+_HEADING = re.compile(r"^\s*(?:SECTION\s+\d+|PART\s+[A-Z0-9]+|[A-Z]\.\s+[A-Z]|\d+(?:\.\d+)*[.)]?\s+[A-Z]|[A-Z][A-Z0-9 &/,()'-]{5,}$)")
+
+
+def clean_text(text: str) -> str:
+    """Drop what real policy PDFs repeat on every page or use for navigation: running headers/footers
+    ("Page 12 of 99"), and table-of-contents lines. They crowd out real clauses in retrieval and the size cap."""
+    lines = text.split("\n")
+    key = lambda ln: re.sub(r"\d+", "#", ln.strip().lower())
+    counts: dict[str, int] = {}
+    for ln in lines:
+        k = key(ln)
+        if k and len(k) < 200:
+            counts[k] = counts.get(k, 0) + 1
+    keep = []
+    for ln in lines:
+        k = key(ln)
+        # a short line repeated on 4+ pages (digits ignored, so "Page 3 of 99" matches "Page 4 of 99") is a header/footer
+        if k and len(k) <= 120 and counts.get(k, 0) >= 4 and not _HEADING.match(ln):
+            continue
+        if _LEADER.search(ln):
+            continue
+        keep.append(ln)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
 
 
 def to_chunks(text: str) -> list[str]:
@@ -173,7 +199,11 @@ def to_chunks(text: str) -> list[str]:
             out.append(" ".join(buf.split()))
         buf = ""
 
-    for para in re.split(r"\n\s*\n|\n(?=\s*\d+(?:\.\d+)*[.)]?\s+[A-Z])", text):
+    # split at blank lines and before headings (numbered clauses, SECTION n, ALL-CAPS titles), and start a new
+    # chunk at each heading so a clause and its title stay together
+    for para in re.split(r"\n\s*\n|\n(?=\s*(?:SECTION\s+\d+|\d+(?:\.\d+)*[.)]?\s+[A-Z]|[A-Z][A-Z0-9 &/,()'-]{5,}\s*\n))", text):
+        if _HEADING.match(para) and len(buf) > CHUNK // 2:
+            flush()
         while len(para) > 2 * CHUNK:  # very long block: cut at a sentence end if possible
             cut = para.rfind(". ", 0, CHUNK) + 1 or CHUNK
             if len(buf) + cut > CHUNK:
@@ -191,5 +221,7 @@ def clauses_from_chunks(chunks: list[str], doc_id: str, name: str = "Your policy
     out = {}
     for n, t in enumerate(chunks, 1):
         cid = f"{doc_id}:s{n}"
-        out[cid] = Clause(cid, doc_id, "policy", date(1900, 1, 1), f"{name}, part {n}", t)
+        head = re.match(r"((?:SECTION\s+\d+\.?\s*)?[A-Z0-9][A-Za-z0-9 &/,()'.-]{3,70}?)(?:\s[-–:]|\s(?=[A-Z][a-z])|$)", t)
+        title = f"{name}, part {n}" + (f": {head.group(1).strip()}" if head and _HEADING.match(t) else "")
+        out[cid] = Clause(cid, doc_id, "policy", date(1900, 1, 1), title, t)
     return out
