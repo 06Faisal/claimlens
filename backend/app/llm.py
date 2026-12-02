@@ -22,6 +22,7 @@ class FactsOut(BaseModel):
     diagnosis: str = Field(description="Diagnosis or condition, a few words")
     pre_existing: Optional[bool] = Field(description="True/False only if the text states it; null if unclear")
     accident: Optional[bool] = Field(description="True only if the text says the treatment was due to an accident; null if unclear")
+    names_treatment: bool = Field(description="False if the text does not describe any medical treatment, procedure or condition")
 
 
 class CitedOut(BaseModel):
@@ -111,6 +112,8 @@ class ClaudeLLM:
 
     def structure(self, description: str) -> Facts:
         o = self._parse(f"Extract the facts.\n<claim_description>\n{description}\n</claim_description>", FactsOut)
+        if not o.names_treatment:  # never price a claim when we cannot tell what was treated
+            raise LLMError("the description does not say what treatment or illness this was")
         return Facts(procedure=o.procedure[:120], diagnosis=o.diagnosis[:120], pre_existing=o.pre_existing, accident=o.accident, coverage_months=0)
 
     def extract_rules(self, facts: Facts, clauses: list[Clause]) -> Rules:
